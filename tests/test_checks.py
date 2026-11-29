@@ -108,6 +108,14 @@ class VercelAiCrawlers(unittest.TestCase):  # AC8
     def test_kept_while_unreachable(self):
         from posture_monitor.checks import PROBE_RULES
         self.assertIn('vercel-ai-crawlers-open', PROBE_RULES)
+        self.assertIn('vercel-crawler-bypass-spoofable', PROBE_RULES)
+
+    def test_spoofable_bypass_when_fake_applebot_reaches_the_page(self):
+        found = self.run_probe(healthy(on_vercel=True, ai_crawler_status=403, spoofed_crawler_status=200))
+        self.assertEqual(found, ['vercel-crawler-bypass-spoofable:app.example.com'])
+        for spoofed in (403, 429, 503, None):  # blocked, or no evidence the page was reached
+            self.assertEqual(self.run_probe(healthy(on_vercel=True, ai_crawler_status=403,
+                                                    spoofed_crawler_status=spoofed)), [])
 
 
 class ZoneRules(unittest.TestCase):  # AC3

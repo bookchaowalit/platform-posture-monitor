@@ -25,6 +25,7 @@ into a running system. Requirements and acceptance criteria:
 | `deployment-missing` | medium | Vercel `DEPLOYMENT_NOT_FOUND` or Railway "Application not found" |
 | `deployment-paused` | low | Vercel `DEPLOYMENT_PAUSED` |
 | `vercel-ai-crawlers-open` | medium | a Vercel host answers a `GPTBot` GET with anything but 403 (no Vercel Firewall AI Crawlers rule; anti-scraping plan) |
+| `vercel-crawler-bypass-spoofable` | medium | a Vercel host blocks `GPTBot` but serves a `GPTBot` that also claims `Applebot` (bypass trusts the user agent alone) |
 | `zone-ssl`, `zone-min-tls`, `zone-https` | high / medium | SSL not `strict`, TLS below 1.2, Always Use HTTPS off |
 | `zone-hsts`, `zone-dnssec`, `zone-caa` | low | zone HSTS off, DNSSEC not active, no CAA at the apex |
 | `workers-dev` | low | a Worker script has `workers.dev` enabled |

@@ -35,6 +35,7 @@ finding opens or resolves. A missed run alerts through the uptime Worker heartbe
 | `deployment-missing` | medium | Vercel answers `DEPLOYMENT_NOT_FOUND`, or Railway answers "Application not found" |
 | `deployment-paused` | low | Vercel answers `DEPLOYMENT_PAUSED` |
 | `vercel-ai-crawlers-open` | medium | a host served by Vercel (`x-vercel-id` header) answers below 400 to a normal GET but does not answer 403 to the same GET with a `GPTBot` user agent: the project has no Vercel Firewall AI Crawlers rule (anti-scraping plan L2, owner decision D-1 2026-11-29) |
+| `vercel-crawler-bypass-spoofable` | medium | a Vercel host blocks `GPTBot` but serves the page to a `GPTBot` user agent that also claims `Applebot`: the firewall bypass trusts the user agent alone (anti-scraping security review 2026-11-29) |
 | `zone-ssl` | high | SSL mode is not `strict` |
 | `zone-min-tls` | medium | minimum TLS version is below 1.2 |
 | `zone-https` | medium | Always Use HTTPS is off |
@@ -96,6 +97,10 @@ retried run never duplicates an event. An audit failure exits 2 and keeps the ol
   `GPTBot` probe produces none. A `GPTBot` answer that redirects to another host (a Vercel domain redirect, which runs
   before the firewall) gives no verdict, because the target host is probed on its own; a redirect inside the same host
   still counts. An unreachable host keeps its previous finding like the other probe rules.
+- AC9 Given a Vercel host whose plain `GPTBot` probe got 403, a second probe whose user agent claims both `GPTBot` and
+  `Applebot` that reaches the page (status below 400) produces a `vercel-crawler-bypass-spoofable` medium finding: the
+  firewall bypass trusts the Applebot user agent without Apple's published ranges (anti-scraping security review
+  2026-11-29). 403, 429, 5xx or no answer produce none; the plain probe is never sent with the Applebot claim.
 
 ## Later
 

@@ -15,6 +15,9 @@ DOH = 'https://cloudflare-dns.com/dns-query'
 NOERROR, NXDOMAIN = 0, 3
 # Probe user agent for the AI Crawlers check; posture-monitor identifies itself in it.
 AI_CRAWLER_UA = 'Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot) posture-monitor/1'
+# GPTBot that also claims to be Applebot: reaches the page only when the firewall bypass trusts the
+# Applebot user agent without Apple's published ranges (anti-scraping security review 2026-11-29).
+SPOOFED_CRAWLER_UA = 'Mozilla/5.0 (compatible; GPTBot/1.2; Applebot/0.1; +https://openai.com/gptbot) posture-monitor/1'
 WEB_TARGETS = ('.vercel-dns.com', '.vercel-dns-017.com', '.up.railway.app', '.cfargotunnel.com',
                '.workers.dev', '.pages.dev')
 TIMEOUT = 10
@@ -240,15 +243,18 @@ def probe(host):
     not_after = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert['notAfter']), UTC) if cert else None
     railway = 'railway' in (resp.getheader('server') or '') and 'Application not found' in body
     on_vercel = resp.getheader('x-vercel-id') is not None
-    ai_status = ai_crawler_status(host) if on_vercel and resp.status < 400 else None
-    return Probe(True, None, not_after, resp.status, resp.getheader('x-vercel-error'), railway, on_vercel, ai_status)
+    checked = on_vercel and resp.status < 400
+    ai_status = ai_crawler_status(host) if checked else None
+    spoofed = ai_crawler_status(host, SPOOFED_CRAWLER_UA) if checked and ai_status == 403 else None
+    return Probe(True, None, not_after, resp.status, resp.getheader('x-vercel-error'), railway, on_vercel, ai_status,
+                 spoofed)
 
 
-def ai_crawler_status(host):
+def ai_crawler_status(host, user_agent=AI_CRAWLER_UA):
     """Status of GET / as GPTBot: 403 means the Vercel Firewall AI Crawlers rule is on. None on any error."""
     conn = http.client.HTTPSConnection(host, timeout=TIMEOUT, context=ssl.create_default_context())
     try:
-        conn.request('GET', '/', headers={'User-Agent': AI_CRAWLER_UA})
+        conn.request('GET', '/', headers={'User-Agent': user_agent})
         resp = conn.getresponse()
         target = urllib.parse.urlsplit(resp.getheader('location') or '').hostname
         if 300 <= resp.status < 400 and target and target != host:

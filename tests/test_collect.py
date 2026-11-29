@@ -239,6 +239,19 @@ class ProbeAiCrawler(unittest.TestCase):  # AC8
         self.assertTrue(any('GPTBot' in ua for _, _, ua in FakeConnection.sent))
         self.assertEqual(self.probe('v.blocked.example.com').ai_crawler_status, 403)
 
+    def test_blocked_host_gets_a_separate_spoofed_applebot_probe(self):
+        p = self.probe('v.blocked.example.com')
+        uas = [ua for _, _, ua in FakeConnection.sent if 'GPTBot' in ua]
+        self.assertEqual(len(uas), 2)
+        self.assertNotIn('Applebot', uas[0])  # the AI Crawlers check uses plain GPTBot
+        self.assertIn('Applebot', uas[1])
+        self.assertEqual(p.spoofed_crawler_status, 403)
+
+    def test_open_host_gets_no_spoofed_probe(self):
+        p = self.probe('v.open.example.com')
+        self.assertIsNone(p.spoofed_crawler_status)
+        self.assertFalse([ua for _, _, ua in FakeConnection.sent if 'Applebot' in ua])
+
     def test_other_hosts_get_no_extra_request(self):
         p = self.probe('railway.example.com')
         self.assertEqual((p.on_vercel, p.ai_crawler_status), (False, None))
