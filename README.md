@@ -24,6 +24,7 @@ into a running system. Requirements and acceptance criteria:
 | `tls-invalid` / `tls-expiring` | medium | the certificate fails verification, or expires in under 21 days |
 | `deployment-missing` | medium | Vercel `DEPLOYMENT_NOT_FOUND` or Railway "Application not found" |
 | `deployment-paused` | low | Vercel `DEPLOYMENT_PAUSED` |
+| `vercel-ai-crawlers-open` | medium | a Vercel host answers a `GPTBot` GET with anything but 403 (no Vercel Firewall AI Crawlers rule; anti-scraping plan) |
 | `zone-ssl`, `zone-min-tls`, `zone-https` | high / medium | SSL not `strict`, TLS below 1.2, Always Use HTTPS off |
 | `zone-hsts`, `zone-dnssec`, `zone-caa` | low | zone HSTS off, DNSSEC not active, no CAA at the apex |
 | `workers-dev` | low | a Worker script has `workers.dev` enabled |

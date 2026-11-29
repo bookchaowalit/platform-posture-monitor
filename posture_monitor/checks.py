@@ -10,7 +10,8 @@ TLS_VERSIONS = ('1.0', '1.1', '1.2', '1.3')
 R2_CLASS_B_LIMIT = 3_000_000       # 30 % of the 10 M free reads: write the compaction job
 R2_CLASS_A_LIMIT = 300_000         # 30 % of the 1 M free writes: batch writes first
 R2_STORAGE_LIMIT = 10 * 1000 ** 3  # past the 10 GB free allowance: run the IA cost comparison
-PROBE_RULES = frozenset({'tls-invalid', 'tls-expiring', 'deployment-missing', 'deployment-paused'})
+PROBE_RULES = frozenset({'tls-invalid', 'tls-expiring', 'deployment-missing', 'deployment-paused',
+                         'vercel-ai-crawlers-open'})
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,8 @@ class Probe(NamedTuple):
     status: int | None             # HTTP status of one GET without following redirects
     vercel_error: str | None       # value of the x-vercel-error header
     railway_not_found: bool        # Railway's "Application not found" fallback
+    on_vercel: bool = False        # the response carries x-vercel-id
+    ai_crawler_status: int | None = None  # status of the same GET with a GPTBot user agent (Vercel only)
 
 
 class R2Usage(NamedTuple):
@@ -89,6 +92,10 @@ def _probe_rules(host, p, now):
         yield Finding('deployment-paused', 'low', host)
     elif p.vercel_error == 'DEPLOYMENT_NOT_FOUND' or p.railway_not_found:
         yield Finding('deployment-missing', 'medium', host)
+    # Anti-scraping plan L2 (owner decision D-1, 2026-11-29): every Vercel project denies AI crawlers.
+    if p.on_vercel and p.status is not None and p.status < 400 \
+            and p.ai_crawler_status is not None and p.ai_crawler_status != 403:
+        yield Finding('vercel-ai-crawlers-open', 'medium', host)
 
 
 def _zone_rules(z):

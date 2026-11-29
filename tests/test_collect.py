@@ -188,3 +188,65 @@ class R2UsageQuery(unittest.TestCase):  # AC7
         opener = mock.Mock(side_effect=OSError('down'))
         with self.assertRaises(ProviderError):
             Cloudflare('t', 'acc', 'x.com', opener=opener).r2_usage(self.NOW)
+
+
+class FakeResponse:
+    def __init__(self, status, headers):
+        self.status, self._headers = status, headers
+
+    def getheader(self, name):
+        return self._headers.get(name.lower())
+
+    def read(self, _n):
+        return b''
+
+
+class FakeConnection:
+    """One HTTPSConnection per request; answers by user agent and records what was sent."""
+    sent = []
+
+    def __init__(self, host, **_kw):
+        self.host = host
+        self.sock = mock.Mock(getpeercert=mock.Mock(return_value={'notAfter': 'Jan  1 00:00:00 2030 GMT'}))
+
+    def request(self, method, path, headers):
+        self.ua = headers['User-Agent']
+        FakeConnection.sent.append((method, path, self.ua))
+
+    def getresponse(self):
+        vercel = {'x-vercel-id': 'sin1::abc', 'server': 'Vercel'} if self.host.startswith('v.') else {}
+        if self.host.startswith('v.www'):  # Vercel domain redirect: answered before the firewall runs
+            return FakeResponse(307, {**vercel, 'location': 'https://v.blocked.example.com/'})
+        if self.host.startswith('v.locale'):  # app redirect inside the same host
+            return FakeResponse(307, {**vercel, 'location': '/en'})
+        blocked = 'GPTBot' in self.ua and self.host.startswith('v.blocked')
+        return FakeResponse(403 if blocked else 200, vercel)
+
+    def close(self):
+        pass
+
+
+class ProbeAiCrawler(unittest.TestCase):  # AC8
+    def probe(self, host):
+        from posture_monitor.collect import probe
+        FakeConnection.sent = []
+        with mock.patch('socket.getaddrinfo'), mock.patch('http.client.HTTPSConnection', FakeConnection):
+            return probe(host)
+
+    def test_vercel_host_gets_a_gptbot_probe(self):
+        p = self.probe('v.open.example.com')
+        self.assertEqual((p.on_vercel, p.ai_crawler_status), (True, 200))
+        self.assertTrue(any('GPTBot' in ua for _, _, ua in FakeConnection.sent))
+        self.assertEqual(self.probe('v.blocked.example.com').ai_crawler_status, 403)
+
+    def test_other_hosts_get_no_extra_request(self):
+        p = self.probe('railway.example.com')
+        self.assertEqual((p.on_vercel, p.ai_crawler_status), (False, None))
+        self.assertEqual(len(FakeConnection.sent), 1)
+
+    def test_redirect_to_another_host_has_no_verdict(self):
+        # The target host is probed on its own; the redirect itself serves no page.
+        self.assertEqual(self.probe('v.www.example.com').ai_crawler_status, None)
+
+    def test_redirect_inside_the_host_still_counts(self):
+        self.assertEqual(self.probe('v.locale.example.com').ai_crawler_status, 307)

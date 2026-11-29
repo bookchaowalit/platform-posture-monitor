@@ -87,6 +87,29 @@ class ProbeRules(unittest.TestCase):  # AC2
         self.assertEqual(self.run_probe(healthy(status=530)), [])
 
 
+class VercelAiCrawlers(unittest.TestCase):  # AC8
+    def run_probe(self, probe):
+        return ids(evaluate([], [], GOOD_ZONE, [], {'app.example.com': probe}, NOW))
+
+    def test_open_when_vercel_lets_gptbot_through(self):
+        for status in (200, 301, 404):
+            found = evaluate([], [], GOOD_ZONE, [], {'app.example.com': healthy(on_vercel=True, ai_crawler_status=status)}, NOW)
+            self.assertEqual([(f.id, f.severity) for f in found],
+                             [('vercel-ai-crawlers-open:app.example.com', 'medium')])
+
+    def test_blocked_or_not_applicable(self):
+        self.assertEqual(self.run_probe(healthy(on_vercel=True, ai_crawler_status=403)), [])
+        self.assertEqual(self.run_probe(healthy(on_vercel=False, ai_crawler_status=200)), [])
+        self.assertEqual(self.run_probe(healthy(on_vercel=True, ai_crawler_status=None)), [])
+        # A host that already fails a normal GET has no page to protect; deployment rules cover it.
+        self.assertEqual(self.run_probe(healthy(status=404, on_vercel=True, ai_crawler_status=404)), [])
+        self.assertEqual(self.run_probe(healthy(reachable=False, on_vercel=True, ai_crawler_status=200)), [])
+
+    def test_kept_while_unreachable(self):
+        from posture_monitor.checks import PROBE_RULES
+        self.assertIn('vercel-ai-crawlers-open', PROBE_RULES)
+
+
 class ZoneRules(unittest.TestCase):  # AC3
     def zone(self, **kw):
         values = GOOD_ZONE._asdict()

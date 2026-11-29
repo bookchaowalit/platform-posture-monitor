@@ -34,6 +34,7 @@ finding opens or resolves. A missed run alerts through the uptime Worker heartbe
 | `tls-expiring` | medium | the certificate is valid but expires in fewer than 21 days (providers renew at 30, so renewal is failing) |
 | `deployment-missing` | medium | Vercel answers `DEPLOYMENT_NOT_FOUND`, or Railway answers "Application not found" |
 | `deployment-paused` | low | Vercel answers `DEPLOYMENT_PAUSED` |
+| `vercel-ai-crawlers-open` | medium | a host served by Vercel (`x-vercel-id` header) answers below 400 to a normal GET but does not answer 403 to the same GET with a `GPTBot` user agent: the project has no Vercel Firewall AI Crawlers rule (anti-scraping plan L2, owner decision D-1 2026-11-29) |
 | `zone-ssl` | high | SSL mode is not `strict` |
 | `zone-min-tls` | medium | minimum TLS version is below 1.2 |
 | `zone-https` | medium | Always Use HTTPS is off |
@@ -90,6 +91,11 @@ retried run never duplicates an event. An audit failure exits 2 and keeps the ol
 - AC7 R2 usage above an ADR-0013 §7 threshold produces its `r2-*` rule (strictly greater than);
   at or below every threshold none does. Unknown R2 action types count as Class A; a GraphQL
   error fails the run like any provider error.
+- AC8 Given a reachable Vercel probe with status below 400, a `GPTBot` probe status other than 403 produces a
+  `vercel-ai-crawlers-open` medium finding; 403, a non-Vercel host, a host that already answers 400 or more, or no
+  `GPTBot` probe produces none. A `GPTBot` answer that redirects to another host (a Vercel domain redirect, which runs
+  before the firewall) gives no verdict, because the target host is probed on its own; a redirect inside the same host
+  still counts. An unreachable host keeps its previous finding like the other probe rules.
 
 ## Later
 
