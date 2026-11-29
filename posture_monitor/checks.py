@@ -101,6 +101,19 @@ def _probe_rules(host, p, now):
         yield Finding('vercel-crawler-bypass-spoofable', 'medium', host)
 
 
+def inconclusive_crawler_checks(probes):
+    """(rule, host) pairs whose crawler probe gave no answer this run: keep their old finding."""
+    pairs = set()
+    for host, p in probes.items():
+        if not (p.reachable and p.on_vercel and p.status is not None and p.status < 400):
+            continue
+        if p.ai_crawler_status is None:
+            pairs.add(('vercel-ai-crawlers-open', host))
+        elif p.ai_crawler_status == 403 and p.spoofed_crawler_status is None:
+            pairs.add(('vercel-crawler-bypass-spoofable', host))
+    return pairs
+
+
 def _zone_rules(z):
     if z.ssl != 'strict':
         yield Finding('zone-ssl', 'high', 'zone')

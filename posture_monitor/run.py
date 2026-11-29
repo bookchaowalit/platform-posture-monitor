@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .audit import AuditSink, service_token
-from .checks import PROBE_RULES, Finding, evaluate
+from .checks import PROBE_RULES, Finding, evaluate, inconclusive_crawler_checks
 from .collect import Cloudflare, ProviderError, dangling_cnames, probe_all, web_hosts
 from .report import diff, dump_state, load_epoch, load_meta, load_state, message, public_summary
 
@@ -23,14 +23,17 @@ def live_findings(env):
     r2 = cf.r2_usage(now)
     probes = probe_all(web_hosts(records))
     found = evaluate(records, access, zone, workers_dev, probes, now, dangling_cnames(records), r2=r2)
-    return found, {host for host, p in probes.items() if not p.reachable}
+    unknown = {host for host, p in probes.items() if not p.reachable}
+    return found, unknown, inconclusive_crawler_checks(probes)
 
 
-def carry_forward(previous, current, unknown):
-    """Keep probe findings for hosts with no verdict this run, so an outage never resolves them."""
+def carry_forward(previous, current, unknown, unknown_checks=frozenset()):
+    """Keep probe findings with no verdict this run (host unreachable, or that one crawler probe
+    failed), so an outage never resolves them."""
     have = {f.id for f in current}
     kept = [Finding(f['rule'], f['severity'], f['subject']) for f in previous.values()
-            if f['subject'] in unknown and f['rule'] in PROBE_RULES and f['id'] not in have]
+            if f['rule'] in PROBE_RULES and f['id'] not in have
+            and (f['subject'] in unknown or (f['rule'], f['subject']) in unknown_checks)]
     return current + kept
 
 
@@ -55,7 +58,8 @@ def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
     exit still reports the failure through the heartbeat.
     """
     try:
-        current, unknown = findings_fn()
+        current, unknown, *rest = findings_fn()
+        unknown_checks = rest[0] if rest else frozenset()
     except ProviderError as exc:
         # Public log: the failing endpoint path and error type only, never a hostname.
         print(json.dumps({'status': 'provider_failed', 'error': str(exc)}), file=out)
@@ -64,7 +68,7 @@ def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
     previous = load_state(previous_text)
     generation, pending_messages, pending_audit = load_meta(previous_text)
     epoch = load_epoch(previous_text)
-    current = carry_forward(previous or {}, current, unknown)
+    current = carry_forward(previous or {}, current, unknown, unknown_checks)
     opened, resolved = diff(previous or {}, current)
 
     new = [('opened', f.id) for f in opened] + [('resolved', f['id']) for f in resolved]

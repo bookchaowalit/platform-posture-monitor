@@ -86,6 +86,16 @@ class Run(unittest.TestCase):
         self.assertEqual(self.sent, [])  # nothing resolved
         self.assertIn(tls.id, self.state_out.read_text())
 
+    def test_inconclusive_crawler_probe_keeps_its_finding(self):
+        spoof = Finding('vercel-crawler-bypass-spoofable', 'medium', 'app.example.com')
+        other = Finding('vercel-ai-crawlers-open', 'medium', 'other.example.com')
+        self.state_in.write_text(dump_state([A, spoof, other]))
+        unknown_checks = {('vercel-crawler-bypass-spoofable', 'app.example.com')}
+        self.assertEqual(self.go(lambda: ([A], set(), unknown_checks)), OK)
+        kept = {f['id'] for f in json.loads(self.state_out.read_text())['findings']}
+        self.assertIn(spoof.id, kept)       # probe failed: no verdict, kept
+        self.assertNotIn(other.id, kept)    # probe answered 403: resolved
+
     def test_failed_audit_events_are_kept_with_their_generation_and_retried_first(self):
         posted = []
 
