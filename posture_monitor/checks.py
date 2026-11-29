@@ -107,8 +107,9 @@ def inconclusive_crawler_checks(probes):
     for host, p in probes.items():
         if not (p.reachable and p.on_vercel and p.status is not None and p.status < 400):
             continue
-        if p.ai_crawler_status is None:
+        if p.ai_crawler_status is None:  # no GPTBot answer: the spoofed probe never ran either
             pairs.add(('vercel-ai-crawlers-open', host))
+            pairs.add(('vercel-crawler-bypass-spoofable', host))
         elif p.ai_crawler_status == 403 and p.spoofed_crawler_status is None:
             pairs.add(('vercel-crawler-bypass-spoofable', host))
     return pairs

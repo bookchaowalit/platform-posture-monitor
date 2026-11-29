@@ -118,7 +118,8 @@ class VercelAiCrawlers(unittest.TestCase):  # AC8
                   'd.example.com': healthy(on_vercel=False)}
         self.assertEqual(inconclusive_crawler_checks(probes),
                          {('vercel-crawler-bypass-spoofable', 'a.example.com'),
-                          ('vercel-ai-crawlers-open', 'b.example.com')})
+                          ('vercel-ai-crawlers-open', 'b.example.com'),
+                          ('vercel-crawler-bypass-spoofable', 'b.example.com')})
 
     def test_spoofable_bypass_when_fake_applebot_reaches_the_page(self):
         found = self.run_probe(healthy(on_vercel=True, ai_crawler_status=403, spoofed_crawler_status=200))
