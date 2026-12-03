@@ -9,13 +9,16 @@
 ## Decision
 
 - `state.json` (version 3) อยู่ใน R2 bucket `posture-monitor` อ่าน/เขียนผ่าน `python -m posture_monitor.r2`
+- เมื่อ R2 ตอบว่าไม่พบไฟล์ ให้เริ่มแบบ baseline ถ้าไฟล์ที่อ่านกลับมาว่างหรือเปิดอ่านสถานะไม่ได้ ให้รายงาน `state_failed` และ exit 2 ก่อนอ่าน inventory หรือเขียน `current.json`
 - `ProviderError` ใด ๆ ใน inventory → exit 2, ไม่เขียน `current.json` จึงไม่ put
 - host ที่ unreachable คง probe finding เดิม (`carry_forward`)
 - หลัง inventory สมบูรณ์ เขียน state เสมอ แม้ audit/Telegram ล้ม โดยเก็บ `pending_audit` / `pending_messages` (สูงสุด 5) ไว้ retry
 
 ```mermaid
 flowchart TD
-  INV{"Inventory complete?"} -->|"no"| KEEP["Keep old state.json, exit 2"]
+  STATE{"State readable or absent?"} -->|"no"| KEEP["Keep old state.json, exit 2"]
+  STATE -->|"yes"| INV{"Inventory complete?"}
+  INV -->|"no"| KEEP
   INV -->|"yes"| WRITE["Write state with generation + 1 and pending queues"]
   WRITE --> PUT["r2 put state.json"]
 ```
