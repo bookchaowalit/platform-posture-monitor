@@ -52,11 +52,25 @@ def telegram(env):
 def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
     """Returns the exit code.
 
-    Only a failed inventory writes no state (nothing is known, so nothing may resolve). Otherwise the
-    state is always written: audit events that could not be posted stay in `pending_audit` and
-    alerts that could not be sent in `pending_messages`, both retried first next run. A non-zero
-    exit still reports the failure through the heartbeat.
+    An unreadable input state or a failed inventory leaves the previous state in place. After a
+    complete inventory, audit events that could not be posted and alerts that could not be sent
+    are queued in the new state. A non-zero exit reports the failure through the heartbeat.
     """
+    try:
+        try:
+            previous_text = state_in.read_text(encoding='utf-8')
+        except FileNotFoundError:
+            previous_text = ''
+        else:
+            if not previous_text.strip():
+                raise ValueError('existing state is empty')
+        previous = load_state(previous_text)
+        generation, pending_messages, pending_audit = load_meta(previous_text)
+        epoch = load_epoch(previous_text)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        print(json.dumps({'status': 'state_failed'}), file=out)
+        return PROVIDER_FAILED
+
     try:
         current, unknown, *rest = findings_fn()
         unknown_checks = rest[0] if rest else frozenset()
@@ -64,10 +78,6 @@ def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
         # Public log: the failing endpoint path and error type only, never a hostname.
         print(json.dumps({'status': 'provider_failed', 'error': str(exc)}), file=out)
         return PROVIDER_FAILED
-    previous_text = state_in.read_text() if state_in.exists() else ''
-    previous = load_state(previous_text)
-    generation, pending_messages, pending_audit = load_meta(previous_text)
-    epoch = load_epoch(previous_text)
     current = carry_forward(previous or {}, current, unknown, unknown_checks)
     opened, resolved = diff(previous or {}, current)
 

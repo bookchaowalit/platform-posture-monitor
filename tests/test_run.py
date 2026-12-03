@@ -35,6 +35,19 @@ class Run(unittest.TestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(len(json.loads(self.state_out.read_text())['findings']), 2)
 
+    def test_existing_unreadable_state_stops_before_collecting_or_writing(self):
+        for invalid in (b'', b' \n', b'{"invalid": "private-state"}', b'\xff'):
+            with self.subTest(invalid=invalid):
+                self.state_in.write_bytes(invalid)
+                output = io.StringIO()
+                code = run(self.state_in, self.state_out, lambda: self.fail('inventory called'),
+                           self.sent.append, out=output, audit=lambda _: self.fail('audit called'))
+                self.assertEqual(code, PROVIDER_FAILED)
+                self.assertEqual(json.loads(output.getvalue()), {'status': 'state_failed'})
+                self.assertFalse(self.state_out.exists())
+                self.assertEqual(self.state_in.read_bytes(), invalid)
+                self.assertEqual(self.sent, [])
+
     def test_unchanged_run_sends_nothing(self):
         self.state_in.write_text(dump_state([A, B]))
         self.assertEqual(self.go(lambda: ([A, B], set())), OK)
