@@ -56,9 +56,15 @@ security headers (NET-07, provider-wide) and Railway/Vercel project settings.
 `target=<rule>.<subject>` or `<rule>.h<hash>` when the subject does not fit the identifier
 rule). The monitor is platform-identity service client `posture-monitor`
 (`client_credentials` + `private_key_jwt`, audience `security-api`, scope `audit:write`,
-system workspace). Events are written before the Telegram message and before state, with an
-`Idempotency-Key` derived from the change, the finding id and the previous state, so a
-retried run never duplicates an event. An audit failure exits 2 and keeps the old state.
+system workspace). When the inventory records new events, the workflow saves the current
+findings and the complete audit queue to the private R2 object before sending audit events or
+Telegram messages. This checkpoint costs one additional R2 PUT on runs with new events.
+Each write is conditional on the ETag from the last confirmed read or write. A first
+write requires the state key to be absent. A rate-limited PUT gets one retry after a second.
+The next run drains the queue in order using the original `Idempotency-Key` for each event,
+including events the sink may already have accepted before an interruption. The final state
+keeps all remaining audit events. A failed checkpoint stops delivery. A partial drain exits 2,
+reports `audit_pending` in the counts-only summary, and sends a failed heartbeat.
 
 ## Requirements
 
@@ -70,11 +76,13 @@ retried run never duplicates an event. An audit failure exits 2 and keeps the ol
 - **R3 Alert on change.** A finding has a stable id `<rule>:<subject>`. The message lists
   opened findings (highest severity first) and resolved findings. No message when nothing
   changed. The first run (no state) sends one baseline message.
-- **R4 Fail loudly.** If any provider call fails, the run exits non-zero, keeps the old
-  state (a partial inventory must not "resolve" findings) and the heartbeat reports
-  `ok: false`. A missed run alerts after 13 hours (uptime Worker `posture-monitor`).
-- **R5 Bounded.** Each HTTPS probe has a 10 s timeout; probes run in parallel (8 workers);
-  a run finishes within 5 minutes for ~150 hostnames.
+- **R4 Fail loudly.** An inventory failure leaves the previous findings in place. A failed
+  audit drain keeps its unsent events in state. Both cases exit non-zero and send a heartbeat
+  with `ok: false`. A missed run alerts after 13 hours (uptime Worker `posture-monitor`).
+- **R5 Bounded.** Eight workers run HTTPS probes in parallel with a 10 s timeout per probe.
+  The inventory targets completion within 5 minutes for ~150 hostnames. An audit drain attempts
+  at most 500 events. It stops starting requests when there is less than one request timeout left
+  in its two-minute window or before minute six of the monitor CLI, whichever comes first.
 - **R6 No third-party runtime dependencies.** Standard library only, so the job has no
   supply-chain surface beyond Python itself.
 
@@ -87,7 +95,7 @@ retried run never duplicates an event. An audit failure exits 2 and keeps the ol
 - AC3 Zone settings outside the expected values each produce their rule; expected values produce none.
 - AC4 Diffing previous and current findings yields exactly the opened and resolved sets; an
   unchanged set yields no message.
-- AC5 A provider error leaves the state file untouched and exits with code 2.
+- AC5 An inventory error leaves the state file untouched and exits with code 2.
 - AC6 The public summary contains no hostname.
 - AC7 R2 usage above an ADR-0013 §7 threshold produces its `r2-*` rule (strictly greater than);
   at or below every threshold none does. Unknown R2 action types count as Class A; a GraphQL
@@ -101,6 +109,9 @@ retried run never duplicates an event. An audit failure exits 2 and keeps the ol
   `Applebot` that reaches the page (status below 400) produces a `vercel-crawler-bypass-spoofable` medium finding: the
   firewall bypass trusts the Applebot user agent without Apple's published ranges (anti-scraping security review
   2026-11-29). 403, 429, 5xx or no answer produce none; the plain probe is never sent with the Applebot claim.
+- AC10 A failed state checkpoint causes no audit or Telegram delivery. A queue of more than
+  500 events survives an outage, an interrupted replay, and subsequent drains in order with
+  stable keys. A stale ETag prevents a state write from replacing a newer checkpoint.
 
 ## Later
 

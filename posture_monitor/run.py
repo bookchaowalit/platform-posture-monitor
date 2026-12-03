@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,9 +11,12 @@ from pathlib import Path
 from .audit import AuditSink, service_token
 from .checks import PROBE_RULES, Finding, evaluate, inconclusive_crawler_checks
 from .collect import Cloudflare, ProviderError, dangling_cnames, probe_all, web_hosts
+from .r2 import StateObject
 from .report import diff, dump_state, load_epoch, load_meta, load_state, message, public_summary
 
 OK, PROVIDER_FAILED, NOTIFY_FAILED = 0, 2, 3
+# Stop launching audit requests by minute six of the CLI, before notifications and the final R2 PUT.
+AUDIT_CLI_DEADLINE_SECONDS = 360
 
 
 def live_findings(env):
@@ -49,27 +53,35 @@ def telegram(env):
     return send
 
 
-def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
+def _local_state(path):
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _state_failure(out):
+    print(json.dumps({'status': 'state_failed'}), file=out)
+    return PROVIDER_FAILED
+
+
+def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None, state_store=None):
     """Returns the exit code.
 
-    An unreadable input state or a failed inventory leaves the previous state in place. After a
-    complete inventory, audit events that could not be posted and alerts that could not be sent
-    are queued in the new state. A non-zero exit reports the failure through the heartbeat.
+    An unreadable input state or a failed inventory leaves the previous state in place. When
+    configured, the checkpoint saves new audit events with the associated findings before sending
+    anything. The output state keeps the remaining queues. Non-zero exits drive the heartbeat.
     """
     try:
-        try:
-            previous_text = state_in.read_text(encoding='utf-8')
-        except FileNotFoundError:
-            previous_text = ''
-        else:
-            if not previous_text.strip():
-                raise ValueError('existing state is empty')
+        previous_bytes = _local_state(state_in) if state_store is None else state_store.read()
+        previous_text = '' if previous_bytes is None else previous_bytes.decode('utf-8')
+        if previous_bytes is not None and not previous_text.strip():
+            raise ValueError('existing state is empty')
         previous = load_state(previous_text)
         generation, pending_messages, pending_audit = load_meta(previous_text)
         epoch = load_epoch(previous_text)
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
-        print(json.dumps({'status': 'state_failed'}), file=out)
-        return PROVIDER_FAILED
+        return _state_failure(out)
 
     try:
         current, unknown, *rest = findings_fn()
@@ -84,13 +96,20 @@ def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
     new = [('opened', f.id) for f in opened] + [('resolved', f['id']) for f in resolved]
     events = pending_audit + [{'change': c, 'id': i, 'generation': generation, **({'epoch': epoch} if epoch else {})}
                               for c, i in new]
-    unposted = audit(events) if audit else []
-    held = [] if audit else events  # no sink this run (local, --no-audit): keep them for a run that has one
-
     queue = list(pending_messages)
     text = message(opened, resolved, current, first_run=previous is None)
     if text:
         queue.append(text)
+    checkpoint = None
+    if new and state_store is not None:
+        checkpoint = dump_state(current, generation + 1, pending_messages=queue, pending_audit=events,
+                                epoch=epoch).encode('utf-8')
+        try:
+            state_store.write(checkpoint)
+        except (OSError, KeyError):
+            return _state_failure(out)
+
+    pending_events = audit(events) if audit else events
     unsent = []
     for n, item in enumerate(queue):
         try:
@@ -99,32 +118,47 @@ def run(state_in, state_out, findings_fn, send, out=sys.stdout, audit=None):
             unsent = queue[n:]
             break
 
-    state_out.write_text(dump_state(current, generation + 1, pending_messages=unsent, pending_audit=unposted or held,
-                                     epoch=epoch))
+    final_state = dump_state(current, generation + 1, pending_messages=unsent, pending_audit=pending_events,
+                             epoch=epoch).encode('utf-8')
+    try:
+        if state_store is not None and final_state != checkpoint:
+            state_store.write(final_state)
+        if state_out is not None:
+            state_out.write_bytes(final_state)
+    except (OSError, KeyError):
+        return _state_failure(out)
     summary = json.loads(public_summary(current, len(opened), len(resolved)))
-    if unposted:
-        summary['status'], summary['audit_pending'] = 'audit_failed', len(unposted)
-    elif held:
-        summary['audit_pending'] = len(held)
+    audit_pending = bool(audit and pending_events)
+    if pending_events:
+        summary['audit_pending'] = len(pending_events)
+    if audit_pending:
+        summary['status'] = 'audit_failed'
     if unsent:
         summary['status'], summary['alerts_pending'] = summary.get('status', 'notify_failed'), len(unsent)
     print(json.dumps(summary), file=out)
-    return PROVIDER_FAILED if unposted else NOTIFY_FAILED if unsent else OK
+    return PROVIDER_FAILED if audit_pending else NOTIFY_FAILED if unsent else OK
 
 
 def main(argv=None):
+    deadline = time.monotonic() + AUDIT_CLI_DEADLINE_SECONDS
     p = argparse.ArgumentParser(prog='posture_monitor')
-    p.add_argument('--state-in', type=Path, required=True)
-    p.add_argument('--state-out', type=Path, required=True)
+    p.add_argument('--state-in', type=Path)
+    p.add_argument('--state-out', type=Path)
     p.add_argument('--no-notify', action='store_true', help='print the alert to stderr instead of Telegram')
     p.add_argument('--require-audit', action='store_true',
                    help='fail (exit 2) when POSTURE_IDENTITY_PRIVATE_KEY_PEM is missing instead of skipping the audit')
+    p.add_argument('--r2-state-key', help='read and conditionally write this R2 state object')
     args = p.parse_args(argv)
+    if args.r2_state_key is None and (args.state_in is None or args.state_out is None):
+        p.error('provide --r2-state-key or both --state-in and --state-out')
+    if args.r2_state_key is not None and args.state_in is not None:
+        p.error('--state-in and --r2-state-key select different state inputs')
     env = os.environ
     send = (lambda text: print(text, file=sys.stderr)) if args.no_notify else telegram(env)
     key = env.get('POSTURE_IDENTITY_PRIVATE_KEY_PEM')
     if args.require_audit and not key:
         print(json.dumps({'status': 'audit_failed', 'error': 'missing POSTURE_IDENTITY_PRIVATE_KEY_PEM'}))
         return PROVIDER_FAILED
-    audit = AuditSink(lambda: service_token(key)) if key else None
-    return run(args.state_in, args.state_out, lambda: live_findings(env), send, audit=audit)
+    audit = AuditSink(lambda: service_token(key), deadline=deadline) if key else None
+    state_store = StateObject(args.r2_state_key, env) if args.r2_state_key is not None else None
+    return run(args.state_in, args.state_out, lambda: live_findings(env), send, audit=audit, state_store=state_store)
