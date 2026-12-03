@@ -26,6 +26,10 @@ SECURITY_API = 'https://gateway.bookchaowalit.com/v1/platform-security'
 CLIENT_ID = 'posture-monitor'
 USER_AGENT = 'posture-monitor/1'
 TARGET = re.compile(r'[a-z][a-z0-9_.-]{0,63}')  # security-api identifier rule
+SIGN_TIMEOUT = 5
+HTTP_TIMEOUT = 30
+MAX_EVENTS_PER_RUN = 500
+MAX_DRAIN_SECONDS = 120
 
 
 def _b64(data):
@@ -43,7 +47,7 @@ def assertion(client_id, token_url, private_key_pem, now=None):
         with os.fdopen(fd, 'w') as f:
             f.write(private_key_pem)
         sig = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', path], input=signing_input.encode(),
-                             capture_output=True, check=True).stdout
+                             capture_output=True, check=True, timeout=SIGN_TIMEOUT).stdout
     finally:
         os.unlink(path)
     return f'{signing_input}.{_b64(sig)}'
@@ -70,7 +74,7 @@ def idempotency_key(change, finding_id, generation, epoch=''):
 
 def _call(req):
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             return json.load(resp)
     except Exception as exc:  # noqa: BLE001  only the endpoint and error type leave this function
         raise ProviderError(f'{urllib.parse.urlsplit(req.full_url).path}: {type(exc).__name__}') from None
@@ -95,26 +99,34 @@ def post_event(body, key, token):
 
 
 class AuditSink:
-    def __init__(self, token, post=post_event):
+    def __init__(self, token, post=post_event, *, clock=time.monotonic, deadline=None):
         self.token, self.post = token, post
+        self.clock, self.deadline = clock, deadline
 
     def __call__(self, events):
-        """Post events in order; return the ones not posted (from the first failure on).
+        """Post a bounded FIFO batch and return its unsent suffix, including any later batches.
 
         Each event is {'change', 'id', 'generation'}; the generation is the one it was first seen in,
         so a retried event keeps its idempotency key.
         """
         if not events:
             return []
+        deadline = self.clock() + MAX_DRAIN_SECONDS
+        if self.deadline is not None:
+            deadline = min(deadline, self.deadline)
+        if deadline - self.clock() < SIGN_TIMEOUT + HTTP_TIMEOUT:
+            return list(events)
         try:
             token = self.token()
-        except (ProviderError, subprocess.CalledProcessError, OSError, KeyError):
+        except (ProviderError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, KeyError):
             # identity down, or the assertion could not be signed (bad key, no openssl): retry next run
             return list(events)
-        for n, event in enumerate(events):
+        for n, event in enumerate(events[:MAX_EVENTS_PER_RUN]):
+            if deadline - self.clock() < HTTP_TIMEOUT:
+                return list(events[n:])
             try:
                 self.post({'action': f'posture.{event["change"]}', 'target': event_target(event['id'])},
                           idempotency_key(event['change'], event['id'], event['generation'], event.get('epoch', '')), token)
             except ProviderError:
                 return list(events[n:])
-        return []
+        return list(events[MAX_EVENTS_PER_RUN:])

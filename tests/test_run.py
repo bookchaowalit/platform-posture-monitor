@@ -3,7 +3,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
+from posture_monitor.audit import AuditSink, idempotency_key
 from posture_monitor.checks import Finding
 from posture_monitor.collect import ProviderError
 from posture_monitor.report import dump_state
@@ -151,10 +153,86 @@ class Run(unittest.TestCase):
             audit=lambda events: seen.extend(events) or [])
         self.assertEqual(seen, held)
 
-    def test_pending_audit_is_bounded(self):
+    def test_state_keeps_the_entire_audit_backlog(self):
         events = [{'change': 'opened', 'id': f'x{i}', 'generation': i} for i in range(600)]
         kept = json.loads(dump_state([A], pending_audit=events))['pending_audit']
-        self.assertEqual((len(kept), kept[0]['id'], kept[-1]['id']), (500, 'x100', 'x599'))
+        self.assertEqual(kept, events)
+
+    def test_failed_checkpoint_leaves_state_audit_and_notifications_untouched(self):
+        original = dump_state([A], generation=4, epoch='fixture')
+        self.state_in.write_text(original)
+        store = Mock()
+        store.read.return_value = self.state_in.read_bytes()
+        store.write.side_effect = OSError('fixture checkpoint unavailable')
+
+        code = run(self.state_in, self.state_out, lambda: ([A, B], set()), self.sent.append,
+                   out=self.out, audit=lambda _: self.fail('audit called before checkpoint'),
+                   state_store=store)
+        self.assertEqual(code, PROVIDER_FAILED)
+        self.assertEqual(json.loads(self.out.getvalue())['status'], 'state_failed')
+        self.assertEqual(self.state_in.read_text(), original)
+        self.assertFalse(self.state_out.exists())
+        self.assertEqual(self.sent, [])
+
+    def test_outbox_replays_the_same_keys_after_process_interruption(self):
+        self.state_in.write_text(dump_state([], generation=4, epoch='fixture'))
+        durable = self.dir / 'durable.json'
+        original_delivery = []
+
+        def interrupted(_body, key, _token):
+            original_delivery.append(key)
+            raise KeyboardInterrupt  # The sink accepted the event before the runner stopped.
+
+        durable.write_bytes(self.state_in.read_bytes())
+        store = Mock(read=durable.read_bytes, write=durable.write_bytes)
+
+        with self.assertRaises(KeyboardInterrupt):
+            run(self.state_in, self.state_out, lambda: ([A, B], set()), self.sent.append,
+                out=self.out, audit=AuditSink(lambda: 'T', post=interrupted), state_store=store)
+
+        self.assertFalse(self.state_out.exists())
+        self.assertEqual(self.sent, [])
+        accepted = json.loads(durable.read_text())['pending_audit']
+        expected = [idempotency_key('opened', finding.id, 4, 'fixture') for finding in (A, B)]
+        self.assertEqual(len(accepted), 2)
+        self.assertEqual(original_delivery, expected[:1])
+
+        replay = []
+        sink = AuditSink(lambda: 'T', post=lambda _body, key, _token: replay.append(key))
+        # The inventory changes before the next run. The old opens must still be delivered.
+        code = run(durable, self.state_out, lambda: ([A], set()), self.sent.append, out=self.out, audit=sink,
+                   state_store=store)
+        self.assertEqual(code, OK)
+        self.assertEqual(replay, expected + [idempotency_key('resolved', B.id, 5, 'fixture')])
+        self.assertNotIn('pending_audit', json.loads(self.state_out.read_text()))
+
+    def test_outage_keeps_more_than_one_delivery_batch_across_runs(self):
+        findings = [Finding('tls-invalid', 'medium', f'app-{i}.example.com') for i in range(601)]
+        self.state_in.write_text(dump_state([], generation=14, epoch='fixture'))
+
+        def down():
+            raise ProviderError('/v1/token: fixture unavailable')
+
+        def check(sink):
+            self.out = io.StringIO()
+            code = run(self.state_in, self.state_out, lambda: (findings, set()), self.sent.append,
+                       out=self.out, audit=sink)
+            self.state_in.write_bytes(self.state_out.read_bytes())
+            return code, json.loads(self.out.getvalue())
+
+        code, status = check(AuditSink(down))
+        self.assertEqual(code, PROVIDER_FAILED)
+        self.assertEqual(status['audit_pending'], 601)
+        self.assertEqual(len(json.loads(self.state_in.read_text())['pending_audit']), 601)
+
+        deliveries = []
+        sink = AuditSink(lambda: 'T', post=lambda _body, key, _token: deliveries.append(key))
+        code, status = check(sink)
+        self.assertEqual(code, PROVIDER_FAILED)
+        self.assertEqual(status['audit_pending'], 101)
+        self.assertEqual(check(sink)[0], OK)
+        expected = [idempotency_key('opened', item.id, 14, 'fixture') for item in findings]
+        self.assertEqual(deliveries, expected)
 
     def test_new_state_gets_an_epoch_that_events_carry_and_that_persists(self):
         seen = []
