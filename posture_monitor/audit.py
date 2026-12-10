@@ -74,6 +74,7 @@ def idempotency_key(change, finding_id, generation, epoch=''):
 
 def _call(req):
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- the Request is built from the IDENTITY / SECURITY_API https module constants, not input
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             return json.load(resp)
     except Exception as exc:  # noqa: BLE001  only the endpoint and error type leave this function

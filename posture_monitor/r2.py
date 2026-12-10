@@ -51,6 +51,7 @@ def _credentials(key, env):
 
 def get_object(key, env):
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- signed request to the operator-configured R2 endpoint (CI secret POSTURE_R2_ENDPOINT), not request input
         with urllib.request.urlopen(signed_request('GET', *_credentials(key, env)), timeout=30) as resp:
             return resp.read(), resp.headers.get('ETag')
     except urllib.error.HTTPError as exc:
@@ -64,6 +65,7 @@ def put_object(key, data, env, condition=None):
     for attempt in range(2):
         req = signed_request('PUT', *_credentials(key, env), body=data, condition=condition)
         try:
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- signed request to the operator-configured R2 endpoint (CI secret POSTURE_R2_ENDPOINT), not request input
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return resp.headers.get('ETag')
         except urllib.error.HTTPError as exc:
