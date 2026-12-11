@@ -77,6 +77,32 @@ class Events(unittest.TestCase):
 
 
 class Partial(unittest.TestCase):
+    def test_drain_leaves_enough_budget_for_each_new_request(self):
+        elapsed = 0
+        posted = []
+        events = [{'change': 'opened', 'id': f'r:{i}', 'generation': 1} for i in range(4)]
+
+        def issue_token():
+            nonlocal elapsed
+            elapsed += 25
+            return 'T'
+
+        def post(_body, key, _token):
+            nonlocal elapsed
+            posted.append(key)
+            elapsed += 28
+
+        sink = AuditSink(token=issue_token, post=post, clock=lambda: elapsed, deadline=85)
+        self.assertEqual(sink(events), events[2:])
+        self.assertEqual(posted, [idempotency_key('opened', f'r:{i}', 1) for i in range(2)])
+        self.assertEqual(elapsed, 81)
+
+    def test_expired_budget_leaves_the_entire_queue_without_requesting_a_token(self):
+        events = [{'change': 'opened', 'id': 'r:1', 'generation': 1}]
+        sink = AuditSink(token=lambda: self.fail('token requested without enough time'),
+                         clock=lambda: 200, deadline=210)
+        self.assertEqual(sink(events), events)
+
     def test_returns_the_events_from_the_first_failure_on(self):
         from posture_monitor.collect import ProviderError
 
