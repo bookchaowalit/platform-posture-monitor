@@ -57,6 +57,7 @@ is not a posture finding; the uptime Worker covers availability.
   at most 5). Both are retried first on the next run; the exit code (2 audit, 3 Telegram) still
   alerts through the heartbeat. Only a failed inventory writes no state.
 - Standard library only: no third-party runtime dependency.
+- Optional Sentry ([ADR-0006](docs/diagrams/08-adr/ADR-0006-stdlib-sentry-reporter.md)): with `SENTRY_DSN` set, an exception that ends the run goes to Sentry project `platform-posture-monitor` through a stdlib sender (type, sanitized message, file/function/line frames; no credential, host name or finding). Empty = off.
 
 ## Credentials
 
@@ -69,6 +70,7 @@ All in Infisical `/posture-monitor` and mirrored to this repository's Actions se
 | `POSTURE_R2_ACCESS_KEY_ID`, `POSTURE_R2_SECRET_ACCESS_KEY`, `POSTURE_R2_ENDPOINT` | S3 credentials derived from the same token (id, SHA-256 of the value) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | infra bot (Infisical `/telegram`) |
 | `HEARTBEAT_TOKEN` | uptime Worker heartbeat (Infisical `/monitoring`) |
+| `SENTRY_DSN` | optional: DSN of Sentry project `platform-posture-monitor` (org `personal-yu0`); empty keeps error reporting off |
 | `POSTURE_IDENTITY_PRIVATE_KEY_PEM` | RSA key of identity service client `posture-monitor`; identity holds only the public half in `IDENTITY_SERVICE_CLIENTS_JSON` (audience `security-api`, scopes `audit:read`, `audit:write`) |
 
 Rotation: create a new token with the same policies, update Infisical and the Actions

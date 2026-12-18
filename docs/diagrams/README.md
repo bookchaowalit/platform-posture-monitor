@@ -14,7 +14,7 @@ repo นี้คือ scheduled job (GitHub Actions ทุก 6 ชั่ว�
 | 05 | C4 Context | done | [05-c4-context.md](05-c4-context.md) | `collect.py`, `audit.py`, `r2.py`, `posture.yml`, ops record api-gateway-edge |
 | 06 | C4 Container | done | [06-c4-container.md](06-c4-container.md) | `posture.yml`, package modules |
 | 07 | C4 Component | done | [07-c4-component.md](07-c4-component.md) | `posture_monitor/*.py` |
-| 08 | ADRs | done (5) | [08-adr/](08-adr/) | workflows, SPEC-001, `PRODUCT.md`, `audit.py`, `r2.py`, `run.py`, git log |
+| 08 | ADRs | done (6) | [08-adr/](08-adr/) | workflows, SPEC-001, `PRODUCT.md`, `audit.py`, `r2.py`, `run.py`, git log |
 | 09 | ERD | done (R2 state object) | [09-erd.md](09-erd.md) | `report.py`, `checks.py`, `audit.py`, `r2.py` |
 | 10 | Sequences | done (4) | [10-sequences.md](10-sequences.md) | `run.py`, `collect.py`, `audit.py`, `posture.yml`, tests |
 | 11 | State machines | done (3) | [11-state-machines.md](11-state-machines.md) | `run.py`, `checks.py`, `report.py` |
@@ -30,7 +30,7 @@ repo นี้คือ scheduled job (GitHub Actions ทุก 6 ชั่ว�
 | 21 | Incident response | done | [21-incident-response.md](21-incident-response.md) | `report.py`, `run.py`, README, architecture-docs network-architecture §10 |
 | 22 | DORA | done (recovery time not computable) | [22-dora.md](22-dora.md) | `git log`, `gh run list`, `gh pr list` |
 
-ADRs: [0001 GitHub Actions scheduled job](08-adr/ADR-0001-github-actions-scheduled-job.md) · [0002 stdlib only](08-adr/ADR-0002-standard-library-only.md) · [0003 R2 state, fail closed](08-adr/ADR-0003-r2-state-fail-closed.md) · [0004 audit via identity + gateway](08-adr/ADR-0004-audit-via-identity-and-gateway.md) · [0005 heartbeat instead of Sentry](08-adr/ADR-0005-heartbeat-instead-of-sentry.md)
+ADRs: [0001 GitHub Actions scheduled job](08-adr/ADR-0001-github-actions-scheduled-job.md) · [0002 stdlib only](08-adr/ADR-0002-standard-library-only.md) · [0003 R2 state, fail closed](08-adr/ADR-0003-r2-state-fail-closed.md) · [0004 audit via identity + gateway](08-adr/ADR-0004-audit-via-identity-and-gateway.md) · [0005 heartbeat instead of Sentry](08-adr/ADR-0005-heartbeat-instead-of-sentry.md) (superseded) · [0006 optional Sentry, stdlib sender](08-adr/ADR-0006-stdlib-sentry-reporter.md)
 
 Central reference (read-only): [network-architecture.md](https://github.com/bookchaowalit/architecture-docs/blob/main/systems/architecture/network-architecture.md) (NET-01…NET-12, §10 Keeping this current)
 
