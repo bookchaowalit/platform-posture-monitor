@@ -46,6 +46,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           POSTURE_IDENTITY_PRIVATE_KEY_PEM: ${{ secrets.POSTURE_IDENTITY_PRIVATE_KEY_PEM }}
+          # Optional (ADR-0006): an exception that ends the run goes to Sentry project
+          # platform-posture-monitor. An empty secret keeps reporting off.
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set +e
           # Keep both conditional state writes in the same process so they use the current ETag.

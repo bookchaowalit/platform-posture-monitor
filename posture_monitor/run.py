@@ -8,6 +8,7 @@ import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import sentry
 from .audit import AuditSink, service_token
 from .checks import PROBE_RULES, Finding, evaluate, inconclusive_crawler_checks
 from .collect import Cloudflare, ProviderError, dangling_cnames, probe_all, web_hosts
@@ -162,3 +163,18 @@ def main(argv=None):
     audit = AuditSink(lambda: service_token(key), deadline=deadline) if key else None
     state_store = StateObject(args.r2_state_key, env) if args.r2_state_key is not None else None
     return run(args.state_in, args.state_out, lambda: live_findings(env), send, audit=audit, state_store=state_store)
+
+
+def cli(argv=None, env=None, reporter_factory=sentry.from_env):
+    """`python -m posture_monitor`: main() plus optional Sentry for an exception that ends the run (ADR-0006).
+
+    Off unless SENTRY_DSN is set. Handled failures keep their exit codes and the heartbeat; only an
+    exception that escapes main() is sent, then re-raised so the run still fails as before.
+    """
+    reporter = reporter_factory('platform-posture-monitor', os.environ if env is None else env)
+    try:
+        return main(argv)
+    except Exception as exc:
+        if reporter is not None:
+            reporter.capture_exception(exc, tags={'job': 'posture-monitor'})
+        raise
