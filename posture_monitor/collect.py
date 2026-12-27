@@ -240,7 +240,7 @@ def probe(host):
             else Probe(True, type(exc).__name__, None, None, None, False)
     finally:
         conn.close()
-    not_after = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert['notAfter']), UTC) if cert else None
+    not_after = datetime.fromtimestamp(ssl.cert_time_to_seconds(str(cert['notAfter'])), UTC) if cert else None
     railway = 'railway' in (resp.getheader('server') or '') and 'Application not found' in body
     on_vercel = resp.getheader('x-vercel-id') is not None
     checked = on_vercel and resp.status < 400
