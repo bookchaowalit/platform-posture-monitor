@@ -35,7 +35,7 @@ The running form of the manual network review of 2026-11-02 (architecture-docs
 - CI: shared `ci-python` (Ruff with `ruff.toml`, the unittest suite) and the shared security
   workflow.
 
-Sentry waiver: a failed or missed run already alerts through the uptime Worker heartbeat `posture-monitor` (13 h) and Telegram; the job is standard-library only and its log is public by design, so it ships no error reporter or extra secret.
+Sentry: no longer waived (ADR-0006, supersedes ADR-0005). The job stays standard-library only, so there is no sentry-sdk: `posture_monitor/sentry.py` posts one envelope with `urllib` when an exception ends the run and the Actions secret `SENTRY_DSN` is set (Sentry project `platform-posture-monitor`, org `personal-yu0`); an empty secret keeps it off. The event holds the exception type, a sanitized message and stack frames (file, function, line), never a credential, host name or finding, and nothing is added to the public log. A failed or missed run still alerts through the uptime Worker heartbeat `posture-monitor` (13 h).
 
 ## Capabilities and Constraints
 

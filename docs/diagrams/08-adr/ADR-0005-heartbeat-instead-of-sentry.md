@@ -1,6 +1,6 @@
 # ADR-0005 — Heartbeat instead of Sentry (reasoned waiver)
 
-- Status: accepted (retro-documented, 2026-11-03)
+- Status: superseded by [ADR-0006](ADR-0006-stdlib-sentry-reporter.md) (2026-12-18): the heartbeat stays; Sentry is added through a stdlib sender
 
 ## Context
 

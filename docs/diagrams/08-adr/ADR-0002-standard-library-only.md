@@ -21,6 +21,6 @@ flowchart LR
 
 - ไม่มี lock file, ไม่มี install step ใน CI (`ci.yml` comment)
 - พึ่ง `openssl` binary บน runner; private key ถูกเขียนลง temp file ชั่วคราวแล้วลบใน `finally`
-- ไม่มี Sentry SDK (ดู ADR-0005)
+- ไม่มี Sentry SDK: error ไป Sentry ผ่าน sender ที่เขียนด้วย `urllib` (ดู ADR-0006, แทน ADR-0005)
 
 Evidence / Sources: `docs/specs/001-posture-monitor.md` (R6), `posture_monitor/r2.py`, `posture_monitor/audit.py` (`assertion`), `.github/workflows/ci.yml`, `tests/test_audit.py`, `tests/test_r2.py`
