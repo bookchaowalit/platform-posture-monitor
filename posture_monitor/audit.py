@@ -19,7 +19,7 @@ import uuid
 
 from .collect import ProviderError
 
-IDENTITY = 'https://identity-api-production-fad1.up.railway.app'
+IDENTITY = 'https://identity.bookchaowalit.com'
 # Through the edge gateway (platform-api-gateway SPEC-001, first consumer 2026-11-03); rollback = the direct
 # URL https://security-api-production-f817.up.railway.app. identity's token endpoint is not behind the gateway.
 SECURITY_API = 'https://gateway.bookchaowalit.com/v1/platform-security'
